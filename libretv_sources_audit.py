@@ -120,7 +120,7 @@ def disabled_reason(item: dict[str, Any]) -> str | None:
         if key != "searchable" and value in (False, 0, "0", "false"):
             return "marked disabled in input"
     status = str(item.get("status", "")).strip().lower()
-    if status in {"disabled", "inactive", "ͣ��", "��ͣ��", "ʧЧ"}:
+    if status in {"disabled", "inactive", "停用", "已停用", "失效"}:
         return "marked disabled in input"
     return None
 
@@ -200,7 +200,7 @@ def load_candidates(input_paths: list[Path], catalog_urls: list[str], timeout: f
         try:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
         except Exception as exc:
-            print(f"[���������ļ�] {path}���޷���ȡ������Ч JSON��", file=sys.stderr)
+            print(f"[跳过输入文件] {path}：无法读取或不是有效 JSON。", file=sys.stderr)
             continue
         found.extend((kind, item, str(path)) for kind, item in walk_entries(payload))
         pending.extend((url, 0, str(path)) for url in subscription_links(payload))
@@ -224,7 +224,7 @@ def load_candidates(input_paths: list[Path], catalog_urls: list[str], timeout: f
         try:
             payload = load_json_url(url, timeout)
         except Exception as exc:
-            print(f"[��������ԴĿ¼] {url}������ʧ�ܡ���Ӧ������Ч JSON �����粻�ɴ", file=sys.stderr)
+            print(f"[跳过在线源目录] {url}：请求失败、响应不是有效 JSON 或网络不可达。", file=sys.stderr)
             continue
         found.extend((kind, item, url) for kind, item in walk_entries(payload))
         if depth < MAX_CATALOG_DEPTH:
@@ -384,16 +384,16 @@ def audit_live(candidate: tuple[str, dict[str, Any], str], timeout: float, max_l
 
 
 def write_report(path: Path, rows: list[dict[str, Any]]) -> None:
-    fields = ["����", "����", "��ַ", "��Դ", "ͨ��", "�ɹ�����", "������Ӧ��������", "���ֽ���λ������", "������Ӧ��λ������", "�����Ӧ����", "�ж�ԭ��"]
+    fields = ["类型", "名称", "地址", "来源", "通过", "成功次数", "完整响应样本毫秒", "首字节中位数毫秒", "完整响应中位数毫秒", "最大响应毫秒", "判定原因"]
     labels = dict(zip(("kind", "name", "url", "origin", "ok", "success_count", "samples", "median_ttfb_ms", "median_total_ms", "max_total_ms", "reason"), fields))
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
             localized = {labels[key]: value for key, value in row.items() if key in labels}
-            localized["����"] = {"vod": "�㲥", "live": "ֱ��"}.get(row.get("kind"), row.get("kind", ""))
-            localized["ͨ��"] = "��" if row.get("ok") else "��"
-            localized["�ж�ԭ��"] = localized_reason(str(row.get("reason", "")))
+            localized["类型"] = {"vod": "点播", "live": "直播"}.get(row.get("kind"), row.get("kind", ""))
+            localized["通过"] = "是" if row.get("ok") else "否"
+            localized["判定原因"] = localized_reason(str(row.get("reason", "")))
             writer.writerow(localized)
 
 
@@ -468,23 +468,23 @@ def build_config_export(template: dict[str, Any] | None, vods: list[dict[str, An
 
 def localized_reason(reason: str) -> str:
     fixed = {
-        "marked disabled/not searchable in input": "�������ݱ��Ϊͣ�û򲻿�����",
-        "marked disabled in input": "�������ݱ��Ϊͣ��",
-        "porn keyword in source name/URL": "Դ���ƻ��ַ����ɫ��ؼ���",
-        "porn keyword in category metadata": "������Ϣ����ɫ��ؼ���",
-        "porn keyword in playlist metadata": "ֱ���б���Ϣ����ɫ��ؼ���",
-        "invalid Apple CMS JSON shape": "�㲥�ӿڷ��ظ�ʽ������Ҫ��",
-        "invalid M3U/M3U8 playlist": "ֱ���б���ʽ����",
-        "response is not JSON": "��Ӧ������Ч JSON",
-        "passed": "ͨ��",
-        "URL is not a public HTTP/HTTPS address": "��ַ���ǿɷ��ʵĹ��� HTTP/HTTPS ��ַ",
+        "marked disabled/not searchable in input": "输入数据标记为停用或不可搜索",
+        "marked disabled in input": "输入数据标记为停用",
+        "porn keyword in source name/URL": "源名称或地址命中色情关键词",
+        "porn keyword in category metadata": "分类信息命中色情关键词",
+        "porn keyword in playlist metadata": "直播列表信息命中色情关键词",
+        "invalid Apple CMS JSON shape": "点播接口返回格式不符合要求",
+        "invalid M3U/M3U8 playlist": "直播列表格式错误",
+        "response is not JSON": "响应不是有效 JSON",
+        "passed": "通过",
+        "URL is not a public HTTP/HTTPS address": "地址不是可访问的公网 HTTP/HTTPS 地址",
     }
     if reason in fixed:
         return fixed[reason]
     if reason.startswith("median total response slower than "):
-        return "��Ӧ�ӳٳ�����ֵ��" + reason.rsplit(" ", 1)[-1] + " �룩"
+        return "响应延迟超过阈值（" + reason.rsplit(" ", 1)[-1] + " 秒）"
     if reason.startswith("unstable/invalid probe: "):
-        return "���ٲ��ȶ����ʽ����" + reason.removeprefix("unstable/invalid probe: ").replace(" passed; ", " ��ͨ����").replace("HTTP ", "HTTP ").replace("connection/timeout:", "����/��ʱ��").replace("response is not JSON", "��Ӧ������Ч JSON")
+        return "测速不稳定或格式错误：" + reason.removeprefix("unstable/invalid probe: ").replace(" passed; ", " 次通过；").replace("HTTP ", "HTTP ").replace("connection/timeout:", "连接/超时：").replace("response is not JSON", "响应不是有效 JSON")
     return reason
 
 
@@ -504,19 +504,19 @@ def archive_existing(path: Path) -> Path | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="�ϲ������ٲ�ɸѡ LibreTV �㲥Դ��ֱ��Դ")
-    parser.add_argument("--input", action="append", default=[], help="����Դ�б�/���� JSON�����ظ�ָ����Ĭ�϶�ȡ ./input ��ȫ�� JSON �ļ�")
-    parser.add_argument("--catalog-url", action="append", default=[], help="����Ĺ��� JSON ԴĿ¼��ַ�����ظ�ָ��")
-    parser.add_argument("--no-default-catalog", action="store_true", help="����ȡ���õ�������ѡԴĿ¼")
-    parser.add_argument("--output", default="output/libretv-sources.json", help="Դ�б� JSON ���λ�ã�Ĭ�� ./output/libretv-sources.json")
-    parser.add_argument("--subscription-output", default="output/libretv-subscription.json", help="LibreTV ����Դ���� JSON ���λ��")
-    parser.add_argument("--config-output", default="output/LibreTV-Settings-generated.json", help="LibreTV �������ñ������λ��")
-    parser.add_argument("--report", default="output/libretv-source-audit.csv", help="������ϸ CSV ���λ�ã�Ĭ�� ./output/libretv-source-audit.csv")
-    parser.add_argument("--top", type=int, default=20, help="ÿ��������������Ĺ�����ѡԴ���������вֿ�Դ��������")
-    parser.add_argument("--max-latency", type=float, default=2.5, help="������Ӧ�ӳ����ޣ���λ�룬Ĭ�� 2.5")
-    parser.add_argument("--speed-tests", type=int, default=3, help="ÿ��ԴҪ��ɹ����ظ����ٴ�����Ĭ�� 3")
-    parser.add_argument("--timeout", type=float, default=8.0, help="���� HTTP ����ʱ����")
-    parser.add_argument("--workers", type=int, default=16, help="���������߳�����Ĭ�� 16")
+    parser = argparse.ArgumentParser(description="合并、测速并筛选 LibreTV 点播源和直播源")
+    parser.add_argument("--input", action="append", default=[], help="本地源列表/配置 JSON，可重复指定；默认读取 ./input 下全部 JSON 文件")
+    parser.add_argument("--catalog-url", action="append", default=[], help="额外的公开 JSON 源目录地址，可重复指定")
+    parser.add_argument("--no-default-catalog", action="store_true", help="不读取内置的两个候选源目录")
+    parser.add_argument("--output", default="output/libretv-sources.json", help="源列表 JSON 输出位置，默认 ./output/libretv-sources.json")
+    parser.add_argument("--subscription-output", default="output/libretv-subscription.json", help="LibreTV 数据源订阅 JSON 输出位置")
+    parser.add_argument("--config-output", default="output/LibreTV-Settings-generated.json", help="LibreTV 完整设置备份输出位置")
+    parser.add_argument("--report", default="output/libretv-source-audit.csv", help="测速明细 CSV 输出位置，默认 ./output/libretv-source-audit.csv")
+    parser.add_argument("--top", type=int, default=20, help="每种类型最多新增的公开候选源数量；自有仓库源单独保留")
+    parser.add_argument("--max-latency", type=float, default=2.5, help="完整响应延迟上限，单位秒，默认 2.5")
+    parser.add_argument("--speed-tests", type=int, default=3, help="每个源要求成功的重复测速次数，默认 3")
+    parser.add_argument("--timeout", type=float, default=8.0, help="单次 HTTP 请求超时秒数")
+    parser.add_argument("--workers", type=int, default=16, help="并发测速线程数，默认 16")
     args = parser.parse_args()
 
     inputs = [Path(p) for p in args.input]
@@ -524,23 +524,23 @@ def main() -> int:
         input_dir = Path("input")
         inputs = sorted(path for path in input_dir.glob("*.json") if path.is_file())
         if not inputs:
-            parser.error("input �ļ�����û���ҵ� JSON �ļ����뽫�����ļ����� ./input����ʹ�� --input ָ��")
+            parser.error("input 文件夹中没有找到 JSON 文件；请将输入文件放入 ./input，或使用 --input 指定")
     for path in inputs:
         if not path.is_file():
-            parser.error(f"�Ҳ��������ļ���{path}")
+            parser.error(f"找不到输入文件：{path}")
     if args.top < 1 or args.max_latency <= 0 or args.speed_tests < 1 or args.timeout <= 0 or args.workers < 1:
-        parser.error("--top��--max-latency��--speed-tests��--timeout �� --workers ����Ϊ����")
+        parser.error("--top、--max-latency、--speed-tests、--timeout 和 --workers 必须为正数")
 
     catalogs = [] if args.no_default_catalog else list(DEFAULT_CATALOGS)
     catalogs.extend(args.catalog_url)
     config_template = load_settings_template(inputs)
     candidates, duplicate_count = load_candidates(inputs, catalogs, args.timeout)
     if not candidates:
-        print("û���ҵ���ѡԴ������ input �ļ�������ԴĿ¼��ַ��", file=sys.stderr)
+        print("没有找到候选源，请检查 input 文件和在线源目录地址。", file=sys.stderr)
         return 2
 
-    print(f"�Ѻϲ� {len(inputs)} �������ļ���ȥ�� {duplicate_count} ����ѡ��¼��")
-    print(f"��ʼ���٣���ѡԴ {len(candidates)} �����߳� {args.workers} ����ÿԴ�ظ� {args.speed_tests} �Σ�������Ӧ��λ���벻���� {args.max_latency:g} �롣")
+    print(f"已合并 {len(inputs)} 个输入文件，去重 {duplicate_count} 条候选记录。")
+    print(f"开始测速：候选源 {len(candidates)} 条，线程 {args.workers} 个，每源重复 {args.speed_tests} 次；完整响应中位数须不高于 {args.max_latency:g} 秒。")
     results: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = []
@@ -569,7 +569,7 @@ def main() -> int:
     vods = baseline_vod + candidate_vod[: args.top]
     lives = baseline_live + candidate_live[: args.top]
     if not vods and not lives:
-        print("û��Դͨ��ɸѡ������δ����Դ JSON���������粢�鿴���ٱ��档", file=sys.stderr)
+        print("没有源通过筛选，本次未覆盖源 JSON。请检查网络并查看测速报告。", file=sys.stderr)
         report_path = Path(args.report)
         report_path.parent.mkdir(parents=True, exist_ok=True)
         archive_existing(report_path)
@@ -601,16 +601,15 @@ def main() -> int:
     write_report(report_path, results)
 
     passed = sum(bool(row["ok"]) for row in results)
-    print(f"������ɣ���ѡ {len(results)} ����ͨ�� {passed} �����ų� {len(results) - passed} ����")
-    print(f"�������вֿ�㲥Դ {len(baseline_vod)} �������������㲥Դ {min(len(candidate_vod), args.top)} ����")
-    print(f"�������вֿ�ֱ��Դ {len(baseline_live)} ������������ֱ��Դ {min(len(candidate_live), args.top)} ����")
-    print(f"Դ�б� JSON��{out_path.resolve()}")
-    print(f"����Դ���� JSON��{subscription_path.resolve()}���� LibreTV������Դ���ġ��е��룩")
-    print(f"�����������ã�{config_path.resolve()}���� LibreTV�����õ���/�������е��룩")
-    print(f"���Ĳ��ٱ��棺{report_path.resolve()}")
+    print(f"测速完成：候选 {len(results)} 条，通过 {passed} 条，排除 {len(results) - passed} 条。")
+    print(f"保留自有仓库点播源 {len(baseline_vod)} 条，新增公开点播源 {min(len(candidate_vod), args.top)} 条。")
+    print(f"保留自有仓库直播源 {len(baseline_live)} 条，新增公开直播源 {min(len(candidate_live), args.top)} 条。")
+    print(f"源列表 JSON：{out_path.resolve()}")
+    print(f"数据源订阅 JSON：{subscription_path.resolve()}（在 LibreTV“数据源订阅”中导入）")
+    print(f"完整设置配置：{config_path.resolve()}（在 LibreTV“配置导入/导出”中导入）")
+    print(f"中文测速报告：{report_path.resolve()}")
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
